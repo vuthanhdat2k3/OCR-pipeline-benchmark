@@ -1,0 +1,22 @@
+[project]
+name = "mineru-stage-bench"
+version = "0.1.0"
+description = "Per-stage performance tracing and benchmarking for MinerU (runtime hooks, no upstream edits)."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "psutil>=5.9.0",
+]
+
+[project.optional-dependencies]
+gpu = ["nvidia-ml-py>=12.0.0"]
+
+[project.scripts]
+mineru-stage-bench = "mineru_stage_bench.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["mineru_stage_bench"]
