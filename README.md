@@ -1,67 +1,116 @@
-# GLM-OCR Benchmarks
+# Document parsing benchmarks
 
-Benchmark runners and dataset preparation utilities for evaluating the self-hosted GLM-OCR pipeline on document parsing datasets.
+Benchmark runners, dataset utilities, and reporting tools for **GLM-OCR** and **MinerU** inside the ingestion-pipeline workspace.
 
-This directory is intended to be versioned without large datasets or run artifacts. Generated data lives under `datasets/` and benchmark outputs live under `output/`; both are ignored by Git.
+This repository is meant to stay small in Git: **do not commit** datasets, run outputs, or virtualenvs. Those paths are listed in [`.gitignore`](.gitignore).
 
-## What Is Included
+---
 
-| Path | Purpose |
-|---|---|
-| `glm_ocr_pipeline_benchmark.py` | Main GLM-OCR self-hosted pipeline runner. Records latency, stage timing, resources, artifacts, and manifest-based quality metrics. |
-| `glm_ocr_backend_benchmark.py` | Shared benchmark utilities used by the GLM runner. |
-| `mineru_pipeline_benchmark.py` | MinerU benchmark runner kept for cross-pipeline comparison. |
-| `scripts/prepare_publaynet_dataset.py` | Downloads a small PubLayNet subset and builds a manifest with layout GT. |
-| `scripts/prepare_omnidocbench_official_dataset.py` | Downloads OmniDocBench official annotations/images and builds a manifest plus official GT subset. |
-| `scripts/export_omnidocbench_predictions.py` | Exports GLM-OCR markdown artifacts to the flat file layout required by the OmniDocBench official evaluator. |
+## Table of contents
 
-## Directory Layout
+- [Overview](#overview)
+- [Repository layout](#repository-layout)
+- [Requirements](#requirements)
+- [Quick start](#quick-start)
+- [Components](#components)
+- [MinerU stage tracing](#mineru-stage-tracing)
+- [Manifest format (JSONL)](#manifest-format-jsonl)
+- [Prepare datasets](#prepare-datasets)
+- [Run GLM-OCR benchmarks](#run-glm-ocr-benchmarks)
+- [OmniDocBench official evaluator](#omnidocbench-official-evaluator)
+- [Reports and HTML renderers](#reports-and-html-renderers)
+- [Git hygiene](#git-hygiene)
+
+---
+
+## Overview
+
+| Track | Purpose |
+|-------|---------|
+| **GLM-OCR** | End-to-end self-hosted pipeline: latency, stages, resources, artifacts, manifest-based quality metrics. |
+| **MinerU** | Legacy single-runner script plus a dedicated **stage-tracing** package under `mineru-stages/` (spans, `stage_summary.json`, aggregate comparisons). |
+| **Scripts** | Download small evaluation slices (PubLayNet, OmniDocBench), export predictions for the official evaluator, and render HTML reports. |
+
+---
+
+## Repository layout
 
 ```text
 benchmarks/
-├── README.md
-├── pyproject.toml
+├── README.md                 # This file
+├── pyproject.toml            # uv project (dataset helpers); Python >= 3.12
 ├── uv.lock
 ├── glm_ocr_backend_benchmark.py
 ├── glm_ocr_pipeline_benchmark.py
 ├── mineru_pipeline_benchmark.py
+├── mineru-stages/            # Stage-tracing harness (own README + pyproject)
+│   ├── mineru_stage_bench/
+│   └── scripts/
+│       └── aggregate_stage_benchmark_reports.py
 ├── scripts/
-│   ├── export_omnidocbench_predictions.py
+│   ├── prepare_publaynet_dataset.py
 │   ├── prepare_omnidocbench_official_dataset.py
-│   └── prepare_publaynet_dataset.py
-├── datasets/       # generated, gitignored
-└── output/         # generated, gitignored
+│   ├── export_omnidocbench_predictions.py
+│   ├── render_mineru_combined_report.py
+│   └── render_omnidocbench_official_report.py
+├── datasets/                 # Generated; gitignored
+└── output/                   # Run artifacts; gitignored
 ```
 
-## Environment
+---
 
-These scripts assume they are run from `benchmarks/` inside the ingestion pipeline workspace:
+## Requirements
+
+- **Python 3.12+** for the root `uv` project (`pyproject.toml`).
+- **`uv`** recommended for syncing lightweight dependencies used by prep scripts.
+- **GLM-OCR runs**: use the **GLM-OCR virtualenv** (full stack: PyTorch, OpenCV, PyMuPDF, layout models, etc.); see [Run GLM-OCR benchmarks](#run-glm-ocr-benchmarks).
+- **MinerU stage runs**: use a Python env where `mineru` imports cleanly (often MinerU’s own venv); see [`mineru-stages/README.md`](mineru-stages/README.md).
+
+---
+
+## Quick start
 
 ```bash
 cd benchmarks
+uv sync
 ```
 
-Use `uv` for lightweight benchmark utilities:
+Heavy runners (GLM-OCR / MinerU) are invoked with their respective interpreters, not only `uv run`.
+
+---
+
+## Components
+
+| Path | Role |
+|------|------|
+| [`glm_ocr_pipeline_benchmark.py`](glm_ocr_pipeline_benchmark.py) | Main GLM-OCR benchmark entrypoint. |
+| [`glm_ocr_backend_benchmark.py`](glm_ocr_backend_benchmark.py) | Shared helpers for the GLM runner. |
+| [`mineru_pipeline_benchmark.py`](mineru_pipeline_benchmark.py) | MinerU comparison runner (single-script harness). |
+| [`mineru-stages/`](mineru-stages/) | Per-stage tracing CLI, summaries, Markdown/HTML aggregate reports. |
+| [`scripts/prepare_publaynet_dataset.py`](scripts/prepare_publaynet_dataset.py) | Small PubLayNet subset + manifest with layout GT. |
+| [`scripts/prepare_omnidocbench_official_dataset.py`](scripts/prepare_omnidocbench_official_dataset.py) | OmniDocBench official annotations/images + manifest. |
+| [`scripts/export_omnidocbench_predictions.py`](scripts/export_omnidocbench_predictions.py) | Flat layout for OmniDocBench `pdf_validation.py`. |
+| [`scripts/render_mineru_combined_report.py`](scripts/render_mineru_combined_report.py) | HTML report from MinerU-style combined outputs. |
+| [`scripts/render_omnidocbench_official_report.py`](scripts/render_omnidocbench_official_report.py) | HTML report for OmniDocBench official runs. |
+
+---
+
+## MinerU stage tracing
+
+Package and docs live under **`mineru-stages/`**. There you will find the S0–S10 taxonomy, CLI (`python -m mineru_stage_bench`), artifacts (`stage_trace.jsonl`, `stage_summary.json`), and **multi-run aggregation** (`COMPARISON_ALL_DATASETS.md` / `.html`).
+
+See **[`mineru-stages/README.md`](mineru-stages/README.md)** for setup and examples.
 
 ```bash
-uv --cache-dir /tmp/uv-cache sync
+cd mineru-stages
+python3 scripts/aggregate_stage_benchmark_reports.py
 ```
 
-The GLM-OCR runner itself should use the GLM-OCR virtualenv because it needs the full self-hosted pipeline stack (`torch`, `opencv`, `pymupdf`, `transformers`, layout model dependencies):
+---
 
-```bash
-../GLM-OCR/.venv/bin/python glm_ocr_pipeline_benchmark.py --help
-```
+## Manifest format (JSONL)
 
-Expected local assets:
-
-- GLM-OCR source: `../GLM-OCR`
-- Layout model: `../models/Layout/PP-DocLayoutV3`
-- OCR endpoint: OpenAI-compatible GLM-OCR endpoint, for example `100.124.1.66:8080`
-
-## Manifest Format
-
-The runner accepts a JSONL manifest:
+Each line is one JSON object. Minimal shape:
 
 ```json
 {
@@ -81,154 +130,121 @@ The runner accepts a JSONL manifest:
 }
 ```
 
-Missing GT fields are reported as `n/a`. For image datasets, `image_size` lets the runner scale GLM-OCR's 1000x1000 layout coordinates to the original image coordinate system before computing IoU.
+Missing GT fields are reported as `n/a`. For image inputs, `image_size` lets the runner map layout coordinates before IoU-style checks.
 
-## Prepare Datasets
+---
 
-### PubLayNet 20
+## Prepare datasets
 
-PubLayNet is layout-only GT. It is useful for layout precision/recall/F1 and reading-order style checks, not CER/WER.
+### PubLayNet (layout GT)
+
+Layout-only ground truth: good for precision/recall/F1-style layout checks, not CER/WER.
 
 ```bash
-uv --cache-dir /tmp/uv-cache run python scripts/prepare_publaynet_dataset.py \
+uv run python scripts/prepare_publaynet_dataset.py \
   --output-dir datasets/publaynet_20 \
   --limit 20
 ```
 
-Output:
+Outputs: `datasets/publaynet_20/images/`, `datasets/publaynet_20/manifest.jsonl`.
 
-- `datasets/publaynet_20/images/`
-- `datasets/publaynet_20/manifest.jsonl`
+### OmniDocBench official (small slice)
 
-### OmniDocBench Official 20
-
-Do not benchmark OmniDocBench using image-only streaming rows. The Hugging Face streaming dataset exposes only `image`; the real GT is in official `OmniDocBench.json`. This script downloads that annotation file, selects samples from it, then downloads the matching images by `page_info.image_path`.
+Use the official `OmniDocBench.json` GT, not image-only streaming rows.
 
 ```bash
-uv --cache-dir /tmp/uv-cache run python scripts/prepare_omnidocbench_official_dataset.py \
+uv run python scripts/prepare_omnidocbench_official_dataset.py \
   --output-dir datasets/omnidocbench_official_20 \
   --limit 20 \
   --strategy first
 ```
 
-Output:
+Outputs include `manifest_20.jsonl`, images under `images/`, and a filtered `OmniDocBench_20.json`. Use `--strategy diverse` for a slightly more varied subset.
 
-- `datasets/omnidocbench_official_20/images/`
-- `datasets/omnidocbench_official_20/manifest_20.jsonl`
-- `datasets/omnidocbench_official_20/OmniDocBench_20.json`
+---
 
-Use `--strategy diverse` if you want a small subset biased toward tables/equations and different document sources.
+## Run GLM-OCR benchmarks
 
-## Run GLM-OCR Benchmarks
+Assumptions:
 
-Example for OmniDocBench official 20:
+- Working directory: `benchmarks/`.
+- GLM-OCR checkout: `../GLM-OCR` (sibling of `benchmarks/`).
+- Example layout weights: `../models/Layout/PP-DocLayoutV3`.
+- OpenAI-compatible OCR endpoint reachable from the runner.
+
+```bash
+../GLM-OCR/.venv/bin/python glm_ocr_pipeline_benchmark.py --help
+```
+
+### Example: OmniDocBench official 20
 
 ```bash
 ../GLM-OCR/.venv/bin/python glm_ocr_pipeline_benchmark.py \
   --manifest datasets/omnidocbench_official_20/manifest_20.jsonl \
   --dataset-label "OmniDocBench Official GT 20" \
-  --output-dir output/glm_ocr_pipeline_omnidocbench_official_20_$(date +%Y%m%d) \
-  --ocr-api-host 100.124.1.66 \
+  --output-dir "output/glm_ocr_pipeline_omnidocbench_official_20_$(date +%Y%m%d)" \
+  --ocr-api-host <host> \
   --ocr-api-port 8080 \
   --model glm-ocr \
   --layout-device cuda:0 \
   --warmup-count 1
 ```
 
-Example for PubLayNet:
+### Example: PubLayNet 20
 
 ```bash
 ../GLM-OCR/.venv/bin/python glm_ocr_pipeline_benchmark.py \
   --manifest datasets/publaynet_20/manifest.jsonl \
   --dataset-label "PubLayNet 20" \
-  --output-dir output/glm_ocr_pipeline_publaynet_20_$(date +%Y%m%d) \
-  --ocr-api-host 100.124.1.66 \
+  --output-dir "output/glm_ocr_pipeline_publaynet_20_$(date +%Y%m%d)" \
+  --ocr-api-host <host> \
   --ocr-api-port 8080 \
   --model glm-ocr \
   --layout-device cuda:0 \
   --warmup-count 1
 ```
 
-Each run writes:
+### Typical run outputs
 
-- `report.md`
-- `summary.json`
-- `stage_trace.jsonl`
-- `resource_samples.jsonl`
+- `report.md`, `summary.json`
+- `stage_trace.jsonl`, `resource_samples.jsonl`
 - `artifacts/<sample_id>/...`
 
-## OmniDocBench Official Evaluator
+---
 
-The GLM-OCR runner computes useful internal metrics, but OmniDocBench should be reported with the official evaluator when possible.
+## OmniDocBench official evaluator
 
-First export GLM-OCR markdown artifacts to a flat prediction directory:
+Internal runner metrics are useful; for publication-style numbers, prefer the **official** OmniDocBench evaluator when possible.
+
+1. Export markdown predictions to the layout expected by `pdf_validation.py`:
 
 ```bash
 ../GLM-OCR/.venv/bin/python scripts/export_omnidocbench_predictions.py \
-  --summary output/glm_ocr_pipeline_omnidocbench_official_20_YYYYMMDD/summary.json \
+  --summary output/<run>/summary.json \
   --manifest datasets/omnidocbench_official_20/manifest_20.jsonl \
-  --output-dir output/glm_ocr_pipeline_omnidocbench_official_20_YYYYMMDD/pred_md
+  --output-dir output/<run>/pred_md
 ```
 
-Then run the official evaluator from the cloned OmniDocBench repository. A minimal no-CDM config looks like:
+2. Point the evaluator config at your local `OmniDocBench_20.json` and `pred_md`, then run `pdf_validation.py` from the OmniDocBench repo (see that project’s docs).
 
-```yaml
-end2end_eval:
-  metrics:
-    text_block:
-      metric: [Edit_dist]
-    display_formula:
-      metric: [Edit_dist]
-      cdm_workers: 2
-    table:
-      metric: [TEDS, Edit_dist]
-      teds_workers: 2
-    reading_order:
-      metric: [Edit_dist]
-  dataset:
-    dataset_name: end2end_dataset
-    ground_truth:
-      data_path: /path/to/ingestion-pipeline/benchmarks/datasets/omnidocbench_official_20/OmniDocBench_20.json
-    prediction:
-      data_path: /path/to/ingestion-pipeline/benchmarks/output/glm_ocr_pipeline_omnidocbench_official_20_YYYYMMDD/pred_md
-    match_method: quick_match
-    match_workers: 4
-    quick_match_truncated_timeout_sec: 300
-    match_timeout_sec: 420
-```
+Formula CDM paths often need **TeX Live**, **Ghostscript**, and **ImageMagick** with PDF support; if unavailable, rely on edit-distance metrics and note CDM as not run.
 
-Run:
+---
 
-```bash
-cd /tmp/OmniDocBench
-uv --cache-dir /tmp/uv-cache run python pdf_validation.py --config /path/to/omnidocbench_config.yaml
-```
+## Reports and HTML renderers
 
-CDM needs additional system packages: TeX Live, Ghostscript, and ImageMagick with PDF support. If these are missing, report formula edit distance and mark CDM as unavailable.
+- **`scripts/render_mineru_combined_report.py`** — builds an HTML summary from combined MinerU benchmark outputs.
+- **`scripts/render_omnidocbench_official_report.py`** — HTML for official OmniDocBench-style result folders.
 
-## Current Report Artifacts
+Paths under `output/` are machine-specific; keep reports out of Git.
 
-The latest local combined report is generated under:
+---
 
-```text
-output/glm_ocr_pipeline_three_datasets_20260513/report.md
-```
+## Git hygiene
 
-Despite the historical directory name, that report currently compares four datasets:
+Do **not** commit:
 
-- DocLayNet PDF GT
-- Vietnamese Legal GT
-- PubLayNet Layout GT
-- OmniDocBench Official GT
+- `datasets/`, `output/`, `.venv/`, `__pycache__/`
+- Archives, images, PDFs, traces, or large prediction dumps
 
-## Git Hygiene
-
-Committed files should be limited to code, lockfiles, and documentation. Do not commit:
-
-- `datasets/`
-- `output/`
-- `.venv/`
-- `__pycache__/`
-- downloaded zips, images, PDFs, markdown predictions, or runtime traces
-
-These are already covered by `.gitignore`.
+These are covered by `.gitignore`. Prefer lockfiles + source + documentation only.
